@@ -48,3 +48,28 @@ test('invalid trips are rejected by the database itself', async () => {
   await assert.rejects(save({ members: ['Bob'] }), /known_members/);
   await assert.rejects(save({ guests: -1 }), /sensible_guests/);
 });
+
+const clean = (day, o = {}) => db.query('select id, day::text, note from save_cleaning($1,$2,$3::text::date,$4)',
+  [o.key === undefined ? KEY : o.key, o.id ?? null, day, o.note ?? '']).then(r => r.rows[0]);
+const cleanings = async (key = KEY) => (await db.query('select id, day::text, note from list_cleanings($1)', [key])).rows;
+
+test('cleanings are locked without the key', async () => {
+  await assert.rejects(db.query('select * from cleanings'), /permission denied/);
+  for (const key of ['wrong', null]) {
+    await assert.rejects(cleanings(key), { code: 'PT403' });
+    await assert.rejects(clean('2027-01-09', { key }), { code: 'PT403' });
+    await assert.rejects(db.query('select delete_cleaning($1, gen_random_uuid())', [key]), { code: 'PT403' });
+  }
+});
+
+test('cleanings: add, move, delete, and never two on one day', async () => {
+  const a = await clean('2027-01-09', { note: '10am' });
+  const b = await clean('2027-01-16');
+  await assert.rejects(clean('2027-01-09'), { code: 'PT409' });
+  await assert.rejects(clean('2027-01-09', { id: b.id }), { code: 'PT409' });
+  await clean('2027-01-10', { id: a.id, note: '11am' });
+  assert.deepEqual((await cleanings()).map(c => [c.day, c.note]), [['2027-01-10', '11am'], ['2027-01-16', '']]);
+  await db.query('select delete_cleaning($1,$2)', [KEY, a.id]);
+  await assert.rejects(clean('2027-01-11', { id: a.id }), { code: 'PT404' });
+  assert.equal((await cleanings()).length, 1);
+});

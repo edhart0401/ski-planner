@@ -24,8 +24,8 @@ async function rpc(name, args) {
   if (!res.ok) {
     let message = '';
     try { message = JSON.parse(body).message; } catch { /* not JSON: use the fallback */ }
-    // 403/404 messages are written for people in the migration; others are technical.
-    throw new ApiError([403, 404].includes(res.status) && message
+    // 403/404/409 messages are written for people in the migration; others are technical.
+    throw new ApiError([403, 404, 409].includes(res.status) && message
       ? `${message}.` : 'Something went wrong. Please try again.', res.status);
   }
   return body ? JSON.parse(body) : null;
@@ -39,6 +39,14 @@ export const saveTrip = (key, t) => rpc('save_trip', {
 });
 
 export const deleteTrip = (key, id) => rpc('delete_trip', { p_key: key, p_id: id });
+
+export const listCleanings = key => rpc('list_cleanings', { p_key: key });
+
+export const saveCleaning = (key, c) => rpc('save_cleaning', {
+  p_key: key, p_id: c.id ?? null, p_day: c.day, p_note: c.note,
+});
+
+export const deleteCleaning = (key, id) => rpc('delete_cleaning', { p_key: key, p_id: id });
 
 export function feedLinks(key) {
   const https = `${SUPABASE_URL}/functions/v1/calendar?k=${encodeURIComponent(key)}`;

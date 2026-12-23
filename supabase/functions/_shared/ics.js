@@ -29,20 +29,25 @@ export function describeWho(t) {
   return [t.members.join(', '), guests].filter(Boolean).join(' + ');
 }
 
-export function buildIcs(trips) {
+const nextDay = iso => new Date(Date.parse(iso) + 864e5).toISOString().slice(0, 10);
+
+function event({ id, start, end, summary, note, updated_at }) {
+  const lines = ['BEGIN:VEVENT', `UID:${id}@ski-planner`, `DTSTAMP:${stamp(updated_at)}`,
+    `LAST-MODIFIED:${stamp(updated_at)}`,
+    `DTSTART;VALUE=DATE:${compact(start)}`, `DTEND;VALUE=DATE:${compact(end)}`,
+    `SUMMARY:${escapeText(summary)}`, 'TRANSP:TRANSPARENT'];
+  if (note) lines.push(`DESCRIPTION:${escapeText(note)}`);
+  return [...lines, 'END:VEVENT'];
+}
+
+export function buildIcs(trips, cleanings = []) {
   const lines = [
     'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Ski planner//EN', 'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH', 'X-WR-CALNAME:Ski apartment',
     'REFRESH-INTERVAL;VALUE=DURATION:PT1H', 'X-PUBLISHED-TTL:PT1H',
+    ...trips.flatMap(t => event({ ...t, start: t.arrive, end: t.depart, summary: `Ski apartment: ${describeWho(t)}` })),
+    ...cleanings.flatMap(c => event({ ...c, start: c.day, end: nextDay(c.day), summary: 'Ski apartment: cleaners' })),
+    'END:VCALENDAR',
   ];
-  for (const t of trips) {
-    lines.push('BEGIN:VEVENT', `UID:${t.id}@ski-planner`, `DTSTAMP:${stamp(t.updated_at)}`,
-      `LAST-MODIFIED:${stamp(t.updated_at)}`,
-      `DTSTART;VALUE=DATE:${compact(t.arrive)}`, `DTEND;VALUE=DATE:${compact(t.depart)}`,
-      `SUMMARY:${escapeText('Ski apartment: ' + describeWho(t))}`, 'TRANSP:TRANSPARENT');
-    if (t.note) lines.push(`DESCRIPTION:${escapeText(t.note)}`);
-    lines.push('END:VEVENT');
-  }
-  lines.push('END:VCALENDAR');
   return lines.map(foldLine).join('\r\n') + '\r\n';
 }
