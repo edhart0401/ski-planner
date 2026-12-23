@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Ski apartment</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="description" content="Who is in the apartment, and when.">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#1f7fc4" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0d2547" media="(prefers-color-scheme: dark)">
+<!-- The manifest has no start_url on purpose: the home-screen icon must keep ?k=... -->
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ski flat">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="preload" href="fonts/signika.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="css/app.css">
+</head>
+<body>
+<header class="mountain">
+  <div class="sky">
+    <h1>Ski apartment</h1>
+    <p id="tonight" aria-live="polite">&nbsp;</p>
+  </div>
+  <svg viewBox="0 0 400 250" role="img" aria-label="Mountain map. Each family member has a run in their own colour.">
+    <path class="far" d="M0 128 38 92 70 112 118 66 158 104 196 78 250 118 300 70 342 104 372 84 400 108V250H0Z"/>
+    <path class="snow" d="M0 172 44 128 66 142 112 88 146 116 214 48 262 98 284 84 334 134 352 122 400 164V250H0Z"/>
+    <path class="shade" d="M112 88 146 116 168 95 158 142 138 158 130 126ZM214 48 262 98 284 84 334 134 352 122 400 164V214L330 176 290 178 262 140 236 128 226 92ZM44 128 66 142 78 129 72 162 56 158Z"/>
+    <g class="trees">
+      <path d="M0 214 q30 -20 70 -8 t90 6 q40 -12 80 2 t90 -8 q40 -10 70 6 V250H0Z"/>
+      <path d="M14 214l9-24 9 24ZM30 216l8-20 8 20ZM56 212l8-21 8 21ZM98 218l8-22 8 22ZM298 216l8-22 8 22ZM318 212l10-26 10 26ZM346 212l8-21 8 21ZM368 216l10-26 10 26Z"/>
+    </g>
+    <g class="routes" id="routes"></g>
+    <g class="flat">
+      <path class="wall" d="M178 212h48v24h-48Z"/><path class="wallside" d="M210 212h16v24h-16Z"/>
+      <path class="roof" d="M170 214 202 192 234 214 229 217 202 199 175 217Z"/>
+      <path class="lit" d="M185 219h8v8h-8ZM198 219h8v8h-8ZM214 219h7v8h-7Z"/>
+    </g>
+  </svg>
+</header>
+
+<main id="app" hidden>
+  <p id="notice" class="notice" role="status" hidden></p>
+  <section aria-labelledby="month">
+    <div class="monthbar">
+      <h2 id="month" aria-live="polite"></h2>
+      <button id="today" class="quiet">Today</button>
+      <button id="prev" class="arrow" aria-label="Previous month"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <button id="next" class="arrow" aria-label="Next month"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+    </div>
+    <div class="weekdays" aria-hidden="true"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Sun</span></div>
+    <div id="grid"></div>
+  </section>
+
+  <section aria-labelledby="coming">
+    <h2 id="coming">Coming up</h2>
+    <ul id="trips" class="trips"></ul>
+  </section>
+
+  <section class="extras">
+    <button id="open-export" class="secondary">Add to my phone’s calendar</button>
+    <button id="open-install" class="secondary">Put this on my home screen</button>
+  </section>
+</main>
+
+<main id="locked" hidden>
+  <h2 id="locked-title">You need the family link</h2>
+  <p>Open the full link you were sent. If it has stopped working, ask Ed for a new one.</p>
+</main>
+
+<div class="dock" id="dock" hidden><button id="add" class="primary">Add a trip</button></div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<dialog id="sheet-info" aria-labelledby="info-title">
+  <div class="sheethead"><h2 id="info-title" tabindex="-1" autofocus></h2><button class="quiet" data-close>Close</button></div>
+  <div id="info-body"></div>
+</dialog>
+
+<dialog id="sheet-form" aria-labelledby="form-title">
+  <form id="form" novalidate>
+    <div class="sheethead"><h2 id="form-title" tabindex="-1" autofocus>Add a trip</h2><button type="button" class="quiet" data-close>Cancel</button></div>
+    <div class="dates">
+      <label for="arrive">Arriving<input type="date" id="arrive" required></label>
+      <label for="depart">Leaving<input type="date" id="depart" required></label>
+    </div>
+    <fieldset><legend>Who’s going?</legend><div id="who" class="who"></div></fieldset>
+    <div class="guests">
+      <span id="guests-label">Guests</span>
+      <button type="button" id="less" class="step" aria-label="One fewer guest">−</button>
+      <output id="guests" aria-labelledby="guests-label">0</output>
+      <button type="button" id="more" class="step" aria-label="One more guest">+</button>
+    </div>
+    <label for="guest-label" id="guest-label-row" hidden>Who are the guests? (optional)<input id="guest-label" maxlength="80" autocomplete="off" placeholder="The Smiths"></label>
+    <label for="note">Note (optional)<input id="note" maxlength="500" autocomplete="off" placeholder="Landing late, please leave the heating on"></label>
+    <p id="beds" class="beds" aria-live="polite"></p>
+    <p id="form-error" class="error" role="alert" hidden></p>
+    <button class="primary" id="save">Save trip</button>
+  </form>
+</dialog>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
