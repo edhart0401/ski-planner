@@ -22,10 +22,10 @@ and home-screen icons.
 ## Deploy
 
     npx supabase login
-    npx supabase link --project-ref <ref>
-    npx supabase db push
-    npx supabase functions deploy calendar
+    npx supabase db push --remote=<ref>
+    npx supabase functions deploy calendar --remote=<ref> --use-api
     scripts/new-key.sh        # then run the SQL it prints
+    node --env-file=.env scripts/check-live.js    # needs FAMILY_LINK=<link> in .env
 
 Put the project URL and anon key in `js/config.js`. GitHub Pages serves the root of `main`.
 
