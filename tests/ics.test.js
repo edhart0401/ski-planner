@@ -44,3 +44,10 @@ test('empty calendar is still a valid calendar; only CRLF line endings', () => {
   assert.ok(ics.startsWith('BEGIN:VCALENDAR\r\n') && ics.endsWith('END:VCALENDAR\r\n'));
   assert.equal(/[^\r]\n/.test(buildIcs([{ ...base, note: 'x\r\ny' }])), false);
 });
+
+test('cleanings are one-day events alongside trips', () => {
+  const ics = unfold(buildIcs([base], [{ id: 'c1', day: '2027-01-31', note: '10am, keys', updated_at: base.updated_at }]));
+  assert.equal(ics.match(/BEGIN:VEVENT/g).length, 2);
+  assert.match(ics, /DTSTART;VALUE=DATE:20270131\r\nDTEND;VALUE=DATE:20270201\r\nSUMMARY:Ski apartment: cleaners\r\n/);
+  assert.match(ics, /DESCRIPTION:10am\\, keys\r\n/);
+});

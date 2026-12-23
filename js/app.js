@@ -1,6 +1,6 @@
 import { FAMILY, CAPACITY, MAX_GUESTS, addDays, nightsOf, headcount, occupancyByNight, validateTrip } from './occupancy.js';
 import { weekLanes, monthWeeks } from './runs.js';
-import { listTrips, saveTrip, deleteTrip, feedLinks } from './api.js';
+import { listTrips, saveTrip, deleteTrip, listCleanings, saveCleaning, deleteCleaning, feedLinks } from './api.js';
 
 const $ = id => document.getElementById(id);
 
@@ -33,15 +33,16 @@ function freeText(count) {
 }
 
 // ---------- State ----------
-const state = { key: null, trips: [], occ: new Map(), year: 0, month: 0, loaded: false };
+const state = { key: null, trips: [], cleanings: [], occ: new Map(), year: 0, month: 0, loaded: false };
 const store = { // localStorage throws in some private modes; the app works without it
   get(k) { try { return localStorage.getItem(k); } catch { return null; } },
   set(k, v) { try { localStorage.setItem(k, v); } catch { /* optional cache only */ } },
   del(k) { try { localStorage.removeItem(k); } catch { /* optional cache only */ } },
 };
 
-function setTrips(trips) {
+function setData(trips, cleanings) {
   state.trips = trips;
+  state.cleanings = cleanings;
   state.occ = occupancyByNight(trips);
   state.loaded = true;
   render();
@@ -57,6 +58,13 @@ function people(t) {
     t.guest_label || (t.guests === 1 ? 'guest' : 'guests')));
   return el('span', { class: 'people' }, ...list);
 }
+
+function broom() {
+  const icon = el('span', { class: 'broom', 'aria-hidden': 'true' });
+  icon.innerHTML = '<svg viewBox="0 0 24 24"><path d="M21 3l-7 7"/><path fill="currentColor" d="M11 8.5l4.500 4.500c-.5 4-3 7-6.500 8.500l-7-7C5 13.500 8 12 11 8.500Z"/></svg>';
+  return icon;
+}
+const cleaningOn = d => state.cleanings.find(c => c.day === d);
 
 // ---------- Rendering ----------
 function renderHeader() {
@@ -79,7 +87,7 @@ function renderMonth() {
       const cls = ['day', count > 0 && 'used', count > CAPACITY && 'over', d === today && 'today',
         d < today && 'past', !d.startsWith(prefix) && 'outside'].filter(Boolean).join(' ');
       return el('button', {
-        class: cls, 'aria-label': `${longDate(d)}, ${count} staying, ${freeText(count)}`,
+        class: cls, 'aria-label': `${longDate(d)}, ${count} staying, ${freeText(count)}${cleaningOn(d) ? ', cleaners coming' : ''}`,
         'aria-current': d === today && 'date', onclick: () => showDay(d),
       }, el('span', { class: 'num' }, String(+d.slice(8))),
       el('span', { class: 'free' }, state.loaded ? freeText(count) : ''));
@@ -93,18 +101,34 @@ function renderMonth() {
       run.style.width = `${(s.to - s.from) / 7 * 100}%`;
       return run;
     })));
-    return el('div', { class: 'week', '--lanes': lanes.length }, ...days,
+    if (week.some(cleaningOn)) {
+      runs.unshift(el('div', { class: 'lane' }, ...week.flatMap((d, i) => {
+        if (!cleaningOn(d)) return [];
+        const icon = broom();
+        icon.style.left = `${(i + 0.5) / 7 * 100}%`;
+        return [icon];
+      })));
+    }
+    return el('div', { class: 'week', '--lanes': runs.length }, ...days,
       el('div', { class: 'lanes', 'aria-hidden': 'true' }, ...runs));
   }));
 }
 
 function renderTrips() {
-  const upcoming = state.trips.filter(t => t.depart >= todayIso());
-  $('trips').replaceChildren(...(upcoming.length ? upcoming.map(t =>
-    el('li', {}, el('button', { class: 'trip', onclick: () => showTrip(t) },
+  const tripRow = t => el('li', {}, el('button', { class: 'trip', onclick: () => showTrip(t) },
       el('span', {}, el('span', { class: 'when' }, `${shortDate(t.arrive)} – ${shortDate(t.depart)}`),
         el('div', { class: 'sub' }, plural(nightsOf(t).length, 'night'))),
-      el('span', {}, people(t), t.note ? el('div', { class: 'sub' }, t.note) : null))))
+      el('span', {}, people(t), t.note ? el('div', { class: 'sub' }, t.note) : null)));
+  const cleaningRow = c => el('li', {}, el('button', { class: 'trip', onclick: () => openCleaning(c) },
+    el('span', { class: 'when' }, fmt(c.day, { weekday: 'short', day: 'numeric', month: 'short' })),
+    el('span', {}, el('span', { class: 'person' }, broom(), 'Cleaners'), c.note ? el('div', { class: 'sub' }, c.note) : null)));
+
+  const today = todayIso();
+  const upcoming = [
+    ...state.trips.filter(t => t.depart >= today).map(t => ({ day: t.arrive, row: tripRow(t) })),
+    ...state.cleanings.filter(c => c.day >= today).map(c => ({ day: c.day, row: cleaningRow(c) })),
+  ].sort((a, b) => a.day.localeCompare(b.day));
+  $('trips').replaceChildren(...(upcoming.length ? upcoming.map(u => u.row)
     : [el('li', { class: 'empty' }, state.loaded ? 'No trips planned yet. Add the first one below.' : 'Loading…')]));
 }
 
@@ -143,6 +167,7 @@ function showDay(d) {
   const staying = state.trips.filter(t => t.arrive <= d && d < t.depart);
   const leaving = state.trips.filter(t => t.depart === d);
   const count = state.occ.get(d)?.count ?? 0;
+  const cleaning = cleaningOn(d);
   const row = t => el('div', { class: 'stay' }, people(t),
     el('span', { class: 'hint', style: 'margin:0' }, `${shortDate(t.arrive)} – ${shortDate(t.depart)}`),
     el('button', { class: 'secondary', onclick: () => showTrip(t) }, 'See this trip'));
@@ -152,9 +177,13 @@ function showDay(d) {
         : count > CAPACITY ? `${count} people for ${CAPACITY} beds, ${count - CAPACITY} too many.`
         : count === CAPACITY ? `Full: ${count} people staying.`
         : `${plural(count, 'person').replace('persons', 'people')} staying, ${plural(CAPACITY - count, 'bed')} free.`),
+    cleaning ? el('div', { class: 'stay' }, el('span', { class: 'person' }, broom(), 'Cleaners coming'),
+      cleaning.note ? el('span', { class: 'hint', style: 'margin:0' }, cleaning.note) : null,
+      el('button', { class: 'secondary', onclick: () => { $('sheet-info').close(); openCleaning(cleaning); } }, 'Change cleaners')) : null,
     ...staying.map(row),
     leaving.length ? el('p', {}, 'Leaving this day') : null, ...leaving.map(row),
-    el('button', { class: 'primary', onclick: () => { $('sheet-info').close(); openForm(null, d); } }, 'Add a trip from this day'));
+    el('button', { class: 'primary', onclick: () => { $('sheet-info').close(); openForm(null, d); } }, 'Add a trip from this day'),
+    cleaning ? null : el('button', { class: 'secondary', onclick: () => { $('sheet-info').close(); openCleaning(null, d); } }, 'Add cleaners on this day'));
 }
 
 function showTrip(t) {
@@ -187,7 +216,7 @@ function showTrip(t) {
 function showExport() {
   const links = feedLinks(state.key);
   openInfo('Add to my calendar',
-    el('p', {}, 'Every trip appears in your own calendar, and changes follow by themselves.'),
+    el('p', {}, 'Every trip and cleaning day appears in your own calendar, and changes follow by themselves.'),
     el('a', { class: 'primary', href: links.apple }, 'iPhone Calendar'),
     el('p', { class: 'hint' }, 'Tap Subscribe when your phone asks. New trips can take a few hours to show up.'),
     el('a', { class: 'secondary', href: links.google, target: '_blank', rel: 'noopener' }, 'Google Calendar'),
@@ -282,6 +311,83 @@ async function submitForm(e) {
   }
 }
 
+// ---------- Cleaners ----------
+let editingCleaning = null;
+let deleteArmed = false;
+
+function openCleaning(c, day) {
+  editingCleaning = c;
+  deleteArmed = false;
+  $('clean-title').textContent = c ? 'Change cleaners' : 'Add cleaners';
+  $('clean-day').value = c?.day ?? day ?? todayIso();
+  $('clean-note').value = c?.note ?? '';
+  $('clean-error').hidden = true;
+  $('clean-delete').hidden = !c;
+  $('clean-delete').textContent = 'Delete cleaners';
+  $('clean-delete').classList.remove('sure');
+  updateCleaning();
+  $('sheet-clean').showModal();
+}
+
+/** Say who will be around, so a clean isn't booked in the middle of someone's stay by accident. */
+function updateCleaning() {
+  const d = $('clean-day').value;
+  if (!d) { $('clean-who').textContent = ''; return; }
+  const leaving = state.trips.some(t => t.depart === d);
+  const arriving = state.trips.some(t => t.arrive === d);
+  const midStay = state.trips.filter(t => t.arrive < d && d < t.depart).reduce((n, t) => n + headcount(t), 0);
+  $('clean-who').textContent = midStay ? `${midStay === 1 ? '1 person is' : `${midStay} people are`} in the middle of a stay that day.`
+    : leaving && arriving ? 'Changeover day: one group leaves and another arrives.'
+    : leaving ? 'People are leaving that day.'
+    : arriving ? 'People are arriving that day.'
+    : 'The apartment is empty that day.';
+}
+
+function cleaningError(message) {
+  $('clean-error').textContent = message;
+  $('clean-error').hidden = false;
+}
+
+async function submitCleaning(e) {
+  e.preventDefault();
+  const c = { id: editingCleaning?.id, day: $('clean-day').value, note: $('clean-note').value.trim() };
+  if (!c.day) { cleaningError('Pick a day.'); return; }
+  $('clean-error').hidden = true;
+  $('clean-save').disabled = true;
+  try {
+    await saveCleaning(state.key, c);
+    $('sheet-clean').close();
+    [state.year, state.month] = [+c.day.slice(0, 4), +c.day.slice(5, 7) - 1];
+    toast('Cleaners saved');
+    refresh();
+  } catch (err) {
+    cleaningError(`Not saved. ${err.message}`);
+  } finally {
+    $('clean-save').disabled = false;
+  }
+}
+
+async function removeCleaning() {
+  const button = $('clean-delete');
+  if (!deleteArmed) {
+    deleteArmed = true;
+    button.textContent = 'Tap again to delete for everyone';
+    button.classList.add('sure');
+    return;
+  }
+  button.disabled = true;
+  try {
+    await deleteCleaning(state.key, editingCleaning.id);
+    $('sheet-clean').close();
+    toast('Cleaners deleted');
+    refresh();
+  } catch (err) {
+    cleaningError(`Not deleted. ${err.message}`);
+  } finally {
+    button.disabled = false;
+  }
+}
+
 // ---------- Loading ----------
 function lock() {
   $('app').hidden = $('dock').hidden = true;
@@ -294,15 +400,16 @@ let latest = 0;
 async function refresh() {
   const mine = ++latest; // ignore replies that arrive after a newer request
   try {
-    const trips = await listTrips(state.key);
+    const [trips, cleanings] = await Promise.all([listTrips(state.key), listCleanings(state.key)]);
     if (mine !== latest) return;
     store.set('key', state.key);
     store.set('trips', JSON.stringify(trips));
+    store.set('cleanings', JSON.stringify(cleanings));
     $('notice').hidden = true;
-    setTrips(trips);
+    setData(trips, cleanings);
   } catch (e) {
     if (mine !== latest) return;
-    if (e.status === 403) { store.del('key'); store.del('trips'); lock(); return; }
+    if (e.status === 403) { store.del('key'); store.del('trips'); store.del('cleanings'); lock(); return; }
     $('notice').replaceChildren(
       state.loaded ? 'Couldn’t check for changes, so this may be out of date. ' : `${e.message} `,
       el('button', { class: 'quiet', onclick: refresh }, 'Try again'));
@@ -341,6 +448,10 @@ function start() {
   $('next').onclick = () => moveMonth(1);
   $('today').onclick = () => { goToday(); renderMonth(); };
   $('add').onclick = () => openForm(null);
+  $('add-clean').onclick = () => openCleaning(null);
+  $('clean-day').onchange = updateCleaning;
+  $('clean-form').onsubmit = submitCleaning;
+  $('clean-delete').onclick = removeCleaning;
   $('open-export').onclick = showExport;
   $('open-install').onclick = showInstall;
   $('open-install').hidden = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
@@ -369,7 +480,7 @@ function start() {
   $('app').hidden = $('dock').hidden = false;
   render();
   if (state.key === saved) { // show the last copy at once, handy on mountain signal
-    try { const c = JSON.parse(store.get('trips')); if (Array.isArray(c)) setTrips(c); } catch { store.del('trips'); }
+    try { const c = JSON.parse(store.get('trips')); if (Array.isArray(c)) setData(c, JSON.parse(store.get('cleanings')) ?? []); } catch { store.del('trips'); }
   }
   refresh();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });

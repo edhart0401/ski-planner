@@ -73,7 +73,7 @@
   <p>Open the full link you were sent. If it has stopped working, ask Ed for a new one.</p>
 </main>
 
-<div class="dock" id="dock" hidden><button id="add" class="primary">Add a trip</button></div>
+<div class="dock" id="dock" hidden><button id="add" class="primary">Add a trip</button><button id="add-clean" class="secondary">Add cleaners</button></div>
 <div id="toast" role="status" aria-live="polite"></div>
 
 <dialog id="sheet-info" aria-labelledby="info-title">
@@ -100,6 +100,18 @@
     <p id="beds" class="beds" aria-live="polite"></p>
     <p id="form-error" class="error" role="alert" hidden></p>
     <button class="primary" id="save">Save trip</button>
+  </form>
+</dialog>
+
+<dialog id="sheet-clean" aria-labelledby="clean-title">
+  <form id="clean-form" novalidate>
+    <div class="sheethead"><h2 id="clean-title" tabindex="-1" autofocus>Add cleaners</h2><button type="button" class="quiet" data-close>Cancel</button></div>
+    <label for="clean-day">Day they’re coming<input type="date" id="clean-day" required></label>
+    <label for="clean-note">Note (optional)<input id="clean-note" maxlength="500" autocomplete="off" placeholder="Coming at 10am, key in the lockbox"></label>
+    <p id="clean-who" class="beds" aria-live="polite"></p>
+    <p id="clean-error" class="error" role="alert" hidden></p>
+    <button class="primary" id="clean-save">Save</button>
+    <button type="button" class="danger" id="clean-delete" hidden></button>
   </form>
 </dialog>
 
