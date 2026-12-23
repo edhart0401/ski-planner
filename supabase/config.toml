@@ -1,0 +1,5 @@
+project_id = "ski-planner"
+
+[functions.calendar]
+# Calendar apps cannot send auth headers; the function checks the link's key itself.
+verify_jwt = false
